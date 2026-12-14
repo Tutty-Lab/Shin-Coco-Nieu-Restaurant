@@ -17,6 +17,7 @@
 // (siehe T()) – bewusst ohne Diakritika, so gewünscht.
 // ============================================================================
 
+import { vacationSummaryFor } from "./vacation";
 import { jsPDF } from "jspdf";
 import type { Employee, Schedule, Shift } from "../types";
 import {
@@ -290,6 +291,8 @@ function drawStundenzettelTable(
   rows: DayRow[],
   totalMinutes: number,
   maxBottom: number,
+  /** Zusätzliche Fußzeilen unter „Gesamtstunden" (Urlaub, Gesamt inkl. Urlaub). */
+  extraFoot: { label: string; minutes: number; bold: boolean }[] = [],
 ): void {
   const BASE_FS = 6.5; // Schriftgröße (pt)
   const BASE_LH = 2.5; // Höhe je Textzeile (mm)
@@ -328,7 +331,7 @@ function drawStundenzettelTable(
   let bodyLines = zerlegen(FS);
   let rowH = hoehen(bodyLines, LH, PADV);
   const gesamt = (rh: number[], lh: number, padv: number) =>
-    2 * (lh + 2 * padv) + rh.reduce((a, b) => a + b, 0);
+    (2 + extraFoot.length) * (lh + 2 * padv) + rh.reduce((a, b) => a + b, 0);
   const verfuegbar = maxBottom - startY;
   const natuerlich = gesamt(rowH, LH, PADV);
   if (natuerlich > verfuegbar) {
@@ -422,12 +425,24 @@ function drawStundenzettelTable(
   drawCellText("Gesamtstunden", 0, grundlinie(y + footH / 2), "bold", INK);
   drawCellText(minutesToDecimalHours(totalMinutes), 4, grundlinie(y + footH / 2), "bold", INK);
   y += footH;
+  const extraTops: number[] = [];
+  for (const row of extraFoot) {
+    extraTops.push(y);
+    if (row.bold) {
+      doc.setFillColor(...HEAD_FILL);
+      doc.rect(SZ_LEFT, y, SZ_RIGHT - SZ_LEFT, footH, "F");
+    }
+    const weight = row.bold ? "bold" : "normal";
+    drawCellText(row.label, 0, grundlinie(y + footH / 2), weight, INK);
+    drawCellText(minutesToDecimalHours(row.minutes), 4, grundlinie(y + footH / 2), weight, INK);
+    y += footH;
+  }
   const tableBottom = y;
 
   // ---- Gitter (nach den Füllungen, damit die Linien oben liegen) ----
   doc.setDrawColor(...GRID);
   doc.setLineWidth(0.2);
-  for (const hy of [startY, ...rowTops, footTop, tableBottom]) doc.line(SZ_LEFT, hy, SZ_RIGHT, hy);
+  for (const hy of [startY, ...rowTops, footTop, ...extraTops, tableBottom]) doc.line(SZ_LEFT, hy, SZ_RIGHT, hy);
   for (const vx of [SZ_LEFT, ...SZ_COLS.slice(1).map((c) => c.x), SZ_RIGHT]) {
     doc.line(vx, startY, vx, tableBottom);
   }
@@ -459,7 +474,20 @@ function drawStundenzettel(
 
   // Unter der Tabelle liegen Summe (ab pageH − 30) und Unterschriften – die
   // Tabelle hört spätestens 5 mm darüber auf.
-  drawStundenzettelTable(doc, infoY, rows, totalMinutes, doc.internal.pageSize.getHeight() - 35);
+  const urlaub = vacationSummaryFor(
+    employee,
+    dates,
+    schedule.workHours,
+    Object.fromEntries(schedule.dateOverrides.map((o) => [o.date, o])),
+  );
+  const extraFoot =
+    urlaub.days > 0
+      ? [
+          { label: `Urlaub (${urlaub.days} ${urlaub.days === 1 ? "Tag" : "Tage"})`, minutes: urlaub.minutes, bold: false },
+          { label: "Gesamt inkl. Urlaub", minutes: totalMinutes + urlaub.minutes, bold: true },
+        ]
+      : [];
+  drawStundenzettelTable(doc, infoY, rows, totalMinutes, doc.internal.pageSize.getHeight() - 35, extraFoot);
 
   // Zusammenfassung + Unterschriften: FESTE Positionen im reservierten Band am
   // Seitenende – unabhängig davon, wo die Tabelle endet (keine Kollision mehr).

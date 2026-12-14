@@ -10,6 +10,7 @@ import { MONTH_NAMES_DE } from "../lib/dateFormat";
 import { publicHolidayNames } from "../lib/holidays";
 import { format } from "date-fns";
 import { employmentLabelDe } from "../lib/employment";
+import { vacationSummaryFor } from "../lib/vacation";
 
 // Deutscher Monats-Titel für das offizielle Dokument.
 function monthLabelDe(year: number, month: number): string {
@@ -50,6 +51,13 @@ export function StundenzettelPage({
   const totalMinutes = rows
     .flatMap((d) => byDate.get(d) ?? [])
     .reduce((a, s) => a + s.paidMinutes, 0);
+  // Urlaub: bezahlte Stunden, die nicht in den Dienstzeiten stehen (Zeile unter der Summe).
+  const urlaub = vacationSummaryFor(
+    employee,
+    rows,
+    schedule.workHours,
+    Object.fromEntries(schedule.dateOverrides.map((o) => [o.date, o])),
+  );
   const holidayNames = publicHolidayNames(schedule.year);
   const closedByDate = new Map(
     schedule.dateOverrides.filter((o) => o.closed).map((o) => [o.date, o] as const),
@@ -218,6 +226,24 @@ export function StundenzettelPage({
             <Td className="text-center">{minutesToDecimalHours(totalMinutes)}</Td>
             <Td />
           </tr>
+          {urlaub.days > 0 && (
+            <>
+              <tr className="bg-slate-50">
+                <Td className="text-left" colSpan={4}>
+                  Urlaub ({urlaub.days} {urlaub.days === 1 ? "Tag" : "Tage"})
+                </Td>
+                <Td className="text-center">{minutesToDecimalHours(urlaub.minutes)}</Td>
+                <Td />
+              </tr>
+              <tr className="font-semibold bg-slate-100">
+                <Td className="text-left" colSpan={4}>
+                  Gesamt inkl. Urlaub
+                </Td>
+                <Td className="text-center">{minutesToDecimalHours(totalMinutes + urlaub.minutes)}</Td>
+                <Td />
+              </tr>
+            </>
+          )}
         </tfoot>
       </table>
 

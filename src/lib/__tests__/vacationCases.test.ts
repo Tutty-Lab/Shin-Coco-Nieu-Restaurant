@@ -10,7 +10,7 @@ import { DEFAULT_WORK_HOURS, resolveDay, type OverrideMap } from "../workHours";
 import { datesOfMonth } from "../demand";
 import { publicHolidays } from "../holidays";
 import { weeklyBudgetMinutes } from "../contract";
-import { vacationCreditMinutes, vacationDayMinutes, vacationDaysTaken } from "../vacation";
+import { vacationCreditMinutes, vacationDayMinutes, vacationDaysTaken, vacationSummaryFor } from "../vacation";
 
 const wh = DEFAULT_WORK_HOURS;
 const emp = (vacations: [string, string][], patch: Partial<Employee> = {}): Employee => ({
@@ -116,5 +116,25 @@ describe("Giờ được tính cho ngày phép (trừ khỏi định mức)", ()
     const budget = weeklyBudgetMinutes(w, open, { first: "2026-09-01", last: "2026-09-30" }, wh);
     expect(budget.get("2026-09-07")).toBe(0);
     expect(budget.get("2026-09-14")).toBe(39 * 60);
+  });
+});
+
+describe("Dòng Urlaub trên bảng chấm công", () => {
+  it("16. Bảng tháng: số ngày phép và giờ phép, cộng với giờ làm = định mức", () => {
+    const e = emp([["2026-09-08", "2026-09-13"]]);
+    const perDay = vacationDayMinutes(e, wh);
+    expect(vacationSummaryFor(e, datesOfMonth(2026, 9), wh)).toEqual({ days: 6, minutes: Math.round((6 * perDay) / 30) * 30 });
+  });
+
+  it("17. Bảng tuần: chỉ tính phần phép trong tuần đó; ngày quán đóng cửa không tính", () => {
+    const e = emp([["2026-09-12", "2026-09-16"]]); // Sa, So | Mo zu, Di, Mi
+    const woche1 = ["2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11", "2026-09-12", "2026-09-13"];
+    expect(vacationSummaryFor(e, woche1, wh).days).toBe(2);
+    const closed: OverrideMap = { "2026-09-12": { date: "2026-09-12", closed: true } };
+    expect(vacationSummaryFor(e, woche1, wh, closed).days).toBe(1);
+  });
+
+  it("18. Không có phép thì không hiện dòng Urlaub", () => {
+    expect(vacationSummaryFor(emp([]), datesOfMonth(2026, 9), wh)).toEqual({ days: 0, minutes: 0 });
   });
 });

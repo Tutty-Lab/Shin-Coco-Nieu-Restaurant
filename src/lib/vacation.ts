@@ -128,3 +128,25 @@ export function vacationDaysTaken(
   const open = datesOfYear(year).filter((date) => !resolveDay(workHours, date, holidays, overrides).closed);
   return vacationWorkdays(emp, open, workHours).filter((date) => !holidays.has(date)).length;
 }
+
+/**
+ * Urlaub auf einem Stundenzettel (Monat oder Woche): wie viele Tage gutgeschrieben
+ * werden und wie viele Stunden das sind – für die Zeile „Urlaub" unter den
+ * Gesamtstunden. Gezählt wird wie beim Monats-Soll (auch ein Feiertag im Urlaub
+ * ist bezahlt), nur über die gezeigten Tage.
+ */
+export function vacationSummaryFor(
+  emp: Employee,
+  dates: readonly string[],
+  workHours: WorkHoursConfig,
+  overrides: OverrideMap = {},
+): { days: number; minutes: number } {
+  if (!emp.vacations?.length) return { days: 0, minutes: 0 };
+  const open = dates.filter(
+    (date) => !resolveDay(workHours, date, publicHolidays(Number(date.slice(0, 4))), overrides).closed,
+  );
+  return {
+    days: vacationWorkdays(emp, open, workHours).length,
+    minutes: vacationCreditMinutes(emp, open, workHours),
+  };
+}
