@@ -111,7 +111,23 @@ export type Employee = {
    * Tagen ohne Fenster also der ganze Dienst. Besetzungsregeln gehen vor.
    */
   preferredWindows?: PreferredWindow[];
+  /**
+   * Urlaubsanspruch in TAGEN je Kalenderjahr, vom Chủ quán selbst eingetragen
+   * (Schlüssel "2026"). Jedes Jahr hat seinen eigenen Wert. Fehlt das Jahr =
+   * gesetzliches Minimum nach § 3 BUrlG (24 Werktage bei 6 Tagen/Woche,
+   * anteilig; vacation.ts).
+   */
+  vacationDaysByYear?: Record<string, number>;
+  /**
+   * Genehmigter Urlaub als Zeiträume. An diesen Tagen wird nicht geplant; die
+   * Urlaubstage zählen mit dem durchschnittlichen Tagessatz zum Monats-Soll
+   * (§ 11 BUrlG) – wer Urlaub hat, schuldet diese Stunden nicht.
+   */
+  vacations?: VacationRange[];
 };
+
+/** Ein Urlaubszeitraum, beide Tage einschließlich (ISO "yyyy-MM-dd"). */
+export type VacationRange = { start: string; end: string; note?: string };
 
 export type Shift = {
   /** Explicit unpaid break, excluded from staffing coverage. */
@@ -161,6 +177,12 @@ export type Schedule = {
    * bewusst hingenommen (Popup nach „Tạo lịch"). Ein neuer Plan setzt es zurück.
    */
   underQuotaAccepted?: boolean;
+  /**
+   * Nghỉ phép im offenen Monat wurde nach „Tạo lịch" geändert: der Plan passt
+   * nicht mehr (Lücken, fehlende Stunden). Zeigt den Hinweis „bấm Tạo lịch";
+   * das nächste Erzeugen löscht ihn.
+   */
+  vacationsChanged?: boolean;
   /**
    * Gespeicherte Pläne ANDERER Monate, Schlüssel "yyyy-MM" (lib/monthArchive.ts).
    * Beim Monatswechsel wird der aktuelle Plan hier abgelegt und der des

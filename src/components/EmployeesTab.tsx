@@ -6,8 +6,9 @@ import { WEEKDAY_SHORT_VI, type WeekdayKey } from "../lib/demand";
 import { monthlyTargetMinutesFor } from "../lib/contract";
 import { employmentShortVi } from "../lib/employment";
 import { minutesToShortHours, minutesToTime, timeToMinutes } from "../lib/time";
-import type { WorkHoursConfig } from "../lib/workHours";
-import { currentPartners, linkPatches, type PartnerChoice, type StoreRoster } from "../lib/sharedPerson";
+import type { OverrideMap, WorkHoursConfig } from "../lib/workHours";
+import { vacationDaysTaken, vacationEntitlement } from "../lib/vacation";
+import { currentPartners, dayOffPatches, linkPatches, type PartnerChoice, type StoreRoster } from "../lib/sharedPerson";
 import { describePreferredWindow, ownShiftRangeMinutes, preferredWindowsOf } from "../lib/preferredWindows";
 
 // text-base (16px) auf dem Handy: iOS zoomt sonst beim Tippen hinein.
@@ -182,6 +183,10 @@ function draftToEmployee(d: Draft): Omit<Employee, "id"> {
 
 export function EmployeesTab({ store, allStores }: { store: UseScheduleReturn; allStores: readonly UseScheduleReturn[] }) {
   const { schedule, openDays, openDates, addEmployee, updateEmployee, removeEmployee } = store;
+  const overrides: OverrideMap = useMemo(
+    () => Object.fromEntries(schedule.dateOverrides.map((o) => [o.date, o])),
+    [schedule.dateOverrides],
+  );
   const locked = Boolean(schedule.lockedAt);
 
   const rosters: StoreRoster[] = allStores.map((s) => ({ storeId: s.storeId, employees: s.schedule.employees }));
@@ -200,6 +205,19 @@ export function EmployeesTab({ store, allStores }: { store: UseScheduleReturn; a
   const saveLinks = (self: { employeeId: string; name: string; personKey?: string }, choice: PartnerChoice) => {
     for (const patch of linkPatches(rosters, { storeId: store.storeId, ...self }, choice)) {
       allStores.find((s) => s.storeId === patch.storeId)?.updateEmployee(patch.employeeId, { personKey: patch.personKey });
+    }
+  };
+
+  /** Geänderte „Ngày nghỉ cố định" auch beim selben Menschen in den anderen Läden setzen. */
+  const syncDaysOff = (
+    choice: PartnerChoice,
+    before: Employee["availableWeekdays"],
+    after: Employee["availableWeekdays"],
+  ) => {
+    for (const patch of dayOffPatches(rosters, store.storeId, choice, before, after)) {
+      allStores.find((s) => s.storeId === patch.storeId)?.updateEmployee(patch.employeeId, {
+        availableWeekdays: patch.availableWeekdays,
+      });
     }
   };
 
@@ -260,6 +278,8 @@ export function EmployeesTab({ store, allStores }: { store: UseScheduleReturn; a
                   emp={emp}
                   openDates={openDates}
                   workHours={schedule.workHours}
+                  year={schedule.year}
+                  overrides={overrides}
                   sharedWith={partnerLabel(emp)}
                 />
                 <span className="text-slate-300 text-lg leading-none">›</span>
@@ -292,9 +312,13 @@ export function EmployeesTab({ store, allStores }: { store: UseScheduleReturn; a
             if (bearbeitet) {
               updateEmployee(bearbeitet.id, felder);
               saveLinks({ employeeId: bearbeitet.id, name: felder.name, personKey: bearbeitet.personKey }, partners);
+              syncDaysOff(partners, bearbeitet.availableWeekdays, felder.availableWeekdays);
             } else {
               const id = addEmployee(felder);
-              if (id) saveLinks({ employeeId: id, name: felder.name }, partners);
+              if (id) {
+                saveLinks({ employeeId: id, name: felder.name }, partners);
+                syncDaysOff(partners, undefined, felder.availableWeekdays);
+              }
             }
             setOffen(null);
           }}
@@ -317,11 +341,15 @@ function EmployeeSummaryRow({
   emp,
   openDates,
   workHours,
+  year,
+  overrides,
   sharedWith,
 }: {
   emp: Employee;
   openDates: readonly string[];
   workHours: WorkHoursConfig;
+  year: number;
+  overrides: OverrideMap;
   /** Kurznamen der anderen Läden, in denen dieselbe Person arbeitet. */
   sharedWith: string[];
 }) {
@@ -329,6 +357,7 @@ function EmployeeSummaryRow({
   const monatH = monatMin / 60;
   const info = splitInfo(monatH, emp.employmentType);
   const ownRange = ownShiftRangeMinutes(emp);
+  const phepCon = vacationEntitlement(emp, year, workHours) - vacationDaysTaken(emp, year, workHours, overrides);
 
   return (
     <div className="flex-1 min-w-0">
@@ -359,6 +388,9 @@ function EmployeeSummaryRow({
         {emp.requiredOnHolidays ? (
           <span className="rounded bg-amber-50 text-amber-800 px-1.5 py-0.5">trực ngày lễ</span>
         ) : null}
+        <span className={`rounded px-1.5 py-0.5 ${phepCon < 0 ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-800"}`}>
+          phép còn {String(phepCon).replace(".", ",")} ngày
+        </span>
         {emp.fixedShift ? (
           <span className="rounded bg-indigo-50 text-indigo-700 px-1.5 py-0.5">
             ca cố định {minutesToTime(emp.fixedShift.startMinutes)}–
@@ -558,7 +590,9 @@ function EmployeeSheet({
   const toggle = (list: readonly WeekdayKey[], day: WeekdayKey) =>
     list.includes(day) ? list.filter((x) => x !== day) : [...list, day];
 
-  const monatMin = monthlyTargetMinutesFor({ ...draftToEmployee(d), id: employee?.id ?? "preview" }, openDates, workHours);
+  const preview: Employee = { ...draftToEmployee(d), id: employee?.id ?? "preview" };
+  const monatMin = monthlyTargetMinutesFor(preview, openDates, workHours);
+
   const info = splitInfo(monatMin / 60, d.employmentType);
   const shiftMinH = parseHours(d.shiftMin);
   const shiftMaxH = parseHours(d.shiftMax);
@@ -703,6 +737,7 @@ function EmployeeSheet({
                         : d.daysOff.length === 7
                           ? "Không thể nghỉ cả 7 ngày — sẽ không lưu ngày nghỉ cố định."
                           : `Không xếp ca vào ${WEEKDAY_ORDER.filter((x) => d.daysOff.includes(x)).map((x) => WEEKDAY_SHORT_VI[x]).join(", ")}.`}
+                      {Object.values(d.partners).some(Boolean) && " Đổi ngày nghỉ ở đây thì quán kia cũng đổi theo."}
                     </p>
                   </SheetSection>
 

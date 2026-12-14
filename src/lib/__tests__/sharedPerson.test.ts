@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Employee } from "../../types";
 import { makeEmployee } from "../sampleData";
-import { currentPartners, linkPatches, type StoreRoster } from "../sharedPerson";
+import { currentPartners, dayOffPatches, linkPatches, vacationPatches, type StoreRoster } from "../sharedPerson";
 
 const emp = (id: string, name: string, personKey?: string): Employee => ({
   ...makeEmployee(id, name, "VOLLZEIT", 160),
@@ -69,5 +69,42 @@ describe("Cũng làm ở quán khác", () => {
     r[1].employees = [emp("coco-1", "Nguyen Thu Van", "ba-viet-nguyen")];
     const patches = linkPatches(r, { storeId: "shin", employeeId: "shin-1", name: "Ba Viet Nguyen" }, { nieu: "nieu-6" });
     expect(patches[0].personKey).toBe("ba-viet-nguyen-2");
+  });
+});
+
+describe("Ngày nghỉ cố định giữa các quán", () => {
+  const noTue = ["monday", "wednesday", "thursday", "friday", "saturday", "sunday"] as Employee["availableWeekdays"];
+
+  it("chép ngày nghỉ mới sang người đó ở quán kia", () => {
+    expect(dayOffPatches(rosters(), "shin", { nieu: "nieu-6", coco: "" }, undefined, noTue)).toEqual([
+      { storeId: "nieu", employeeId: "nieu-6", availableWeekdays: noTue },
+    ]);
+  });
+
+  it("bỏ ngày nghỉ thì quán kia cũng bỏ", () => {
+    const r = rosters();
+    r[2].employees = [{ ...emp("nieu-6", "Ba Viet Nguyen"), availableWeekdays: noTue }];
+    expect(dayOffPatches(r, "shin", { nieu: "nieu-6" }, noTue, undefined)).toEqual([
+      { storeId: "nieu", employeeId: "nieu-6", availableWeekdays: undefined },
+    ]);
+  });
+
+  it("không đổi ngày nghỉ thì không ghi đè quán kia", () => {
+    const r = rosters();
+    r[2].employees = [{ ...emp("nieu-6", "Ba Viet Nguyen"), availableWeekdays: noTue }];
+    expect(dayOffPatches(r, "shin", { nieu: "nieu-6" }, undefined, undefined)).toEqual([]);
+    expect(dayOffPatches(r, "shin", { nieu: "nieu-6" }, [], undefined)).toEqual([]);
+  });
+});
+
+describe("Nghỉ phép giữa các quán", () => {
+  const v = [{ start: "2026-12-21", end: "2026-12-27" }];
+  it("chép đợt nghỉ phép sang người đó ở quán kia", () => {
+    expect(vacationPatches(rosters(), "shin", { nieu: "nieu-6" }, undefined, v)).toEqual([
+      { storeId: "nieu", employeeId: "nieu-6", vacations: v },
+    ]);
+  });
+  it("không đổi thì không ghi đè", () => {
+    expect(vacationPatches(rosters(), "shin", { nieu: "nieu-6" }, v, [...v])).toEqual([]);
   });
 });

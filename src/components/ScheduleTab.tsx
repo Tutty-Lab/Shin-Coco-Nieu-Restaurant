@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { isOnVacation } from "../lib/availability";
 import type { UseScheduleReturn } from "../hooks/useSchedule";
 import type { Shift } from "../types";
 import {
@@ -335,6 +336,8 @@ export function ScheduleTab({
                                 </div>
                               ))}
                             </div>
+                          ) : isOnVacation(emp, d) ? (
+                            <span className="rounded bg-emerald-50 px-1 text-[10px] font-medium text-emerald-700">Phép</span>
                           ) : (
                             <span className="text-[10px] text-slate-300">–</span>
                           )}

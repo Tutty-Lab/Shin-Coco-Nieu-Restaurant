@@ -19,7 +19,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icon.svg"],
+      includeAssets: ["icon.svg", "apple-touch-icon.png"],
       manifest: {
         name: "Lịch làm việc & Bảng chấm công",
         short_name: "Lịch làm việc",
@@ -33,7 +33,12 @@ export default defineConfig({
         orientation: "any",
         start_url: "/",
         scope: "/",
+        // PNG für Android/Chrome (Installierbarkeit verlangt 192 und 512 px);
+        // SVG bleibt für Browser, die es können.
         icons: [
+          { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
           {
             src: "icon.svg",
             sizes: "any",

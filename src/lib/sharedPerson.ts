@@ -87,3 +87,63 @@ export function linkPatches(
   }
   return patches;
 }
+
+/** Neuer Stand der festen freien Tage für einen Mitarbeiter einer anderen Filiale. */
+export type DayOffPatch = { storeId: string; employeeId: string; availableWeekdays: Employee["availableWeekdays"] };
+
+const sameDays = (a: Employee["availableWeekdays"], b: Employee["availableWeekdays"]) =>
+  [...(a ?? [])].sort().join() === [...(b ?? [])].sort().join();
+
+/**
+ * „Ngày nghỉ cố định" gehört zum MENSCHEN, nicht zur Filiale: wer dienstags frei
+ * hat, hat in keinem Laden Dienst. Ändert sich der Wert beim Speichern, geht er
+ * an die gewählten Partner in den anderen Läden. Unverändert = nichts tun, damit
+ * das Speichern im zweiten Laden den Wert des ersten nicht überschreibt.
+ * (Schließtage des Ladens – „Ngày đặc biệt" – bleiben je Filiale getrennt.)
+ */
+export function dayOffPatches(
+  rosters: readonly StoreRoster[],
+  selfStoreId: string,
+  choice: PartnerChoice,
+  before: Employee["availableWeekdays"],
+  after: Employee["availableWeekdays"],
+): DayOffPatch[] {
+  if (sameDays(before, after)) return [];
+  const patches: DayOffPatch[] = [];
+  for (const [storeId, employeeId] of Object.entries(choice)) {
+    if (storeId === selfStoreId || !employeeId) continue;
+    const partner = rosters.find((r) => r.storeId === storeId)?.employees.find((e) => e.id === employeeId);
+    if (!partner || sameDays(partner.availableWeekdays, after)) continue;
+    patches.push({ storeId, employeeId, availableWeekdays: after });
+  }
+  return patches;
+}
+
+/** Neuer Urlaub für einen Mitarbeiter einer anderen Filiale. */
+export type VacationPatch = { storeId: string; employeeId: string; vacations: Employee["vacations"] };
+
+const vacationKey = (list: Employee["vacations"]) =>
+  [...(list ?? [])].map((v) => `${v.start}..${v.end}`).sort().join();
+
+/**
+ * Urlaub gehört wie „Ngày nghỉ cố định" zum Menschen: wer Urlaub hat, arbeitet
+ * in keinem Laden. Geänderte Zeiträume gehen an die gewählten Partner. Der
+ * Anspruch (Tage/Jahr) bleibt je Vertrag, also je Filiale, getrennt.
+ */
+export function vacationPatches(
+  rosters: readonly StoreRoster[],
+  selfStoreId: string,
+  choice: PartnerChoice,
+  before: Employee["vacations"],
+  after: Employee["vacations"],
+): VacationPatch[] {
+  if (vacationKey(before) === vacationKey(after)) return [];
+  const patches: VacationPatch[] = [];
+  for (const [storeId, employeeId] of Object.entries(choice)) {
+    if (storeId === selfStoreId || !employeeId) continue;
+    const partner = rosters.find((r) => r.storeId === storeId)?.employees.find((e) => e.id === employeeId);
+    if (!partner || vacationKey(partner.vacations) === vacationKey(after)) continue;
+    patches.push({ storeId, employeeId, vacations: after });
+  }
+  return patches;
+}

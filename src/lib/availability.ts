@@ -41,11 +41,16 @@ export function isEmployedOn(employee: Employee, isoDate: string): boolean {
   return hasStarted(employee, isoDate) && !hasLeft(employee, isoDate);
 }
 
+/** Hat die Person an diesem Tag Urlaub? (Zeiträume einschließlich Start/Ende) */
+export function isOnVacation(employee: Employee, isoDate: string): boolean {
+  return (employee.vacations ?? []).some((v) => isoDate >= v.start && isoDate <= v.end);
+}
+
 /**
  * Die eine Frage, die jeder Planungsschritt stellen muss: darf diese Person an
- * diesem Datum arbeiten? (fester freier Wochentag, ein Eintritt nach diesem Tag
- * oder ein Austritt davor sprechen dagegen)
+ * diesem Datum arbeiten? (fester freier Wochentag, Urlaub, ein Eintritt nach
+ * diesem Tag oder ein Austritt davor sprechen dagegen)
  */
 export function mayWorkOn(employee: Employee, isoDate: string): boolean {
-  return worksOnWeekday(employee, isoDate) && isEmployedOn(employee, isoDate);
+  return worksOnWeekday(employee, isoDate) && isEmployedOn(employee, isoDate) && !isOnVacation(employee, isoDate);
 }

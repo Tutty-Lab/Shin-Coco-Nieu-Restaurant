@@ -227,9 +227,12 @@ function stundenzettelRowsFor(
     const datum = `${format(parseIsoDate(d), "dd.MM.yyyy")}\n${wd}`;
 
     if (dienste.length === 0) {
+      const urlaub = (employee.vacations ?? []).find((v) => d >= v.start && d <= v.end);
       const bemerkung = closed
         ? closed.note || "Betriebsruhe"
-        : holiday
+        : urlaub
+          ? `Urlaub${urlaub.note ? ` (${urlaub.note})` : ""}`
+          : holiday
           ? `Frei (Feiertag: ${holiday})`
           : "Frei";
       return { shaded, shiftCount: 0, cells: [datum, "", "", "", "0,00", bemerkung] };

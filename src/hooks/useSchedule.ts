@@ -77,6 +77,7 @@ function normalizeSchedule(raw: Schedule | undefined, store: StoreConfig): Sched
     shifts: raw.shifts ?? [],
     lockedAt: raw.lockedAt,
     underQuotaAccepted: raw.underQuotaAccepted === true ? true : undefined,
+    vacationsChanged: raw.vacationsChanged === true ? true : undefined,
     // Archiv der anderen Monate; „Bản đã lưu" der Vorversion wird übernommen.
     archive: archiveFromLegacySavedPlans({
       ...raw,
@@ -278,7 +279,8 @@ export function useSchedule(storeId: string) {
     // Monatswechsel: aktuellen Plan ablegen, gespeicherten Plan des Zielmonats
     // laden (mit seiner Sperre und „Bỏ qua cảnh báo").
     const next = switchMonth(s, original, nextYear, nextMonth);
-    const schedulePatched = { ...next.schedule, ...patch };
+    // Der Hinweis „Nghỉ phép đã đổi" gilt nur für den Plan des bisherigen Monats.
+    const schedulePatched = { ...next.schedule, vacationsChanged: undefined, ...patch };
     latest.current = { ...latest.current, schedule: schedulePatched, originalShifts: next.originalShifts };
     setSchedule(schedulePatched);
     setOriginalShifts(next.originalShifts);
@@ -368,6 +370,22 @@ export function useSchedule(storeId: string) {
     });
   }, []);
 
+  /**
+   * Urlaub eingetragen: schon geplante Dienste dieser Person im Zeitraum fallen
+   * weg (wie bei „Đóng cửa cả ngày"). Ein gesperrter Monat bleibt unverändert.
+   */
+  const dropShiftsInRange = useCallback((employeeId: string, start: string, end: string) => {
+    const hit = (sh: Shift) => sh.employeeId === employeeId && sh.date >= start && sh.date <= end;
+    if (latest.current.schedule.lockedAt) return;
+    setSchedule((s) => (s.lockedAt ? s : { ...s, shifts: s.shifts.filter((sh) => !hit(sh)) }));
+    setOriginalShifts((prev) => prev.filter((sh) => !hit(sh)));
+  }, []);
+
+  /** Nghỉ phép im offenen Monat geändert – nur wenn es schon einen Plan gibt. */
+  const markVacationsChanged = useCallback(() => {
+    setSchedule((s) => (s.lockedAt || s.shifts.length === 0 || s.vacationsChanged ? s : { ...s, vacationsChanged: true }));
+  }, []);
+
   const removeEmployee = useCallback((id: string) => {
     setSchedule((s) => {
       if (s.lockedAt) return s; // Monat ausgegeben und gesperrt
@@ -422,7 +440,16 @@ export function useSchedule(storeId: string) {
         year === cur.schedule.year && month === cur.schedule.month
           ? cur.schedule
           : switchMonth(cur.schedule, cur.originalShifts, year, month).schedule;
-      const next = { ...base, year, month, shifts, lockedAt: undefined, printedWeeks: [], underQuotaAccepted: undefined };
+      const next = {
+        ...base,
+        year,
+        month,
+        shifts,
+        lockedAt: undefined,
+        printedWeeks: [],
+        underQuotaAccepted: undefined,
+        vacationsChanged: undefined,
+      };
       latest.current = { ...cur, schedule: next, originalShifts: shifts };
       setSchedule(next);
       setOriginalShifts(shifts.map((sh) => ({ ...sh })));
@@ -465,8 +492,18 @@ export function useSchedule(storeId: string) {
     setSchedule((s) => {
       const rest = s.dateOverrides.filter((o) => o.date !== override.date);
       const next = [...rest, override].sort((a, b) => a.date.localeCompare(b.date));
-      return { ...s, dateOverrides: next };
+      // „Đóng cửa cả ngày": schon geplante Dienste an diesem Tag fallen weg –
+      // sonst stünden Leute an einem geschlossenen Tag im Plan, bis jemand neu
+      // „Tạo lịch" drückt. Ein gesperrter (ausgegebener) Monat bleibt, wie er ist.
+      if (!override.closed || s.lockedAt) return { ...s, dateOverrides: next };
+      return { ...s, dateOverrides: next, shifts: s.shifts.filter((sh) => sh.date !== override.date) };
     });
+    // Auch aus dem Ausgangsstand, sonst holt „Khôi phục" die Dienste zurück.
+    if (override.closed) {
+      setOriginalShifts((prev) =>
+        latest.current.schedule.lockedAt ? prev : prev.filter((sh) => sh.date !== override.date),
+      );
+    }
   }, []);
 
   const removeOverride = useCallback((date: string) => {
@@ -569,6 +606,8 @@ export function useSchedule(storeId: string) {
     updateMeta,
     addEmployee,
     updateEmployee,
+    dropShiftsInRange,
+    markVacationsChanged,
     removeEmployee,
     changePassword,
     hasOwnPassword: passwordHash !== undefined,

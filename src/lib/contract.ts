@@ -23,6 +23,7 @@ import { DAY_WEIGHTS, parseIsoDate, weekdayKeyOf, type WeekdayKey } from "./dema
 import { weekStartOf } from "./weeks";
 import { isEmployedOn } from "./availability";
 import { DEFAULT_WORK_HOURS, type WorkHoursConfig } from "./workHours";
+import { vacationCreditByWeek, vacationCreditMinutes } from "./vacation";
 
 /** ISO "yyyy-MM-dd" + n Tage (UTC, ohne Zeitzonen-Verschiebung). */
 function addDaysIso(isoDate: string, days: number): string {
@@ -146,6 +147,15 @@ export function monthlyTargetMinutesFor(
   openDates: readonly string[],
   workHours: WorkHoursConfig = DEFAULT_WORK_HOURS,
 ): number {
+  return Math.max(0, contractMinutesFor(emp, openDates, workHours) - vacationCreditMinutes(emp, openDates, workHours));
+}
+
+/** Monats-Soll laut Vertrag, OHNE Urlaubs-Gutschrift (für die Anzeige „davon Urlaub"). */
+export function contractMinutesFor(
+  emp: Employee,
+  openDates: readonly string[],
+  workHours: WorkHoursConfig = DEFAULT_WORK_HOURS,
+): number {
   if (emp.weeklyHours == null) return proratedMonthly(emp, openDates);
   const weekly = emp.weeklyHours * 60;
   return Math.max(0, Math.round(weekSharesFor(emp, openDates, workHours).reduce((sum, week) => sum + weekPartMinutes(weekly, week), 0)));
@@ -202,8 +212,11 @@ export function weeklyBudgetMinutes(
     whole.set(week.weekStart, whole.get(week.weekStart)! - 1);
     rest += 1;
   }
+  // Urlaub: diese Stunden sind schon bezahlt, die Woche plant entsprechend weniger.
+  const credit = vacationCreditByWeek(emp, openDates, workHours);
   for (const week of weeks) {
-    result.set(week.weekStart, whole.get(week.weekStart)! * SCHEDULE_SLOT_MINUTES);
+    const minutes = whole.get(week.weekStart)! * SCHEDULE_SLOT_MINUTES - (credit.get(week.weekStart) ?? 0);
+    result.set(week.weekStart, Math.max(0, minutes));
   }
   return result;
 }

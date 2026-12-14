@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSchedule } from "./hooks/useSchedule";
 import { SettingsTab } from "./components/SettingsTab";
 import { EmployeesTab } from "./components/EmployeesTab";
+import { VacationTab } from "./components/VacationTab";
 import { ScheduleTab } from "./components/ScheduleTab";
 import { DocsTab } from "./components/DocsTab";
 import { GenerateScheduleDialog } from "./components/GenerateScheduleDialog";
@@ -16,21 +17,23 @@ import type { EmployeeChange } from "./lib/suggestions";
 /** Zuletzt angezeigter Laden (nur Ansicht, je Gerät). */
 const VIEW_KEY = "stundenzettel-app:view-store";
 
-type TabId = "einstellungen" | "mitarbeiter" | "dienstplan" | "lich";
+type TabId = "einstellungen" | "mitarbeiter" | "urlaub" | "dienstplan" | "lich";
 
 /**
- * Alle Ansichten. Sichtbar als Tab sind die zwei, mit denen täglich gearbeitet
- * wird (MAIN_TABS); Cài đặt und Tài liệu stecken im Menü ☰ oben rechts – der
+ * Alle Ansichten. Sichtbar als Tab sind die, mit denen täglich gearbeitet
+ * wird, dazu „Nghỉ phép" (MAIN_TABS); Cài đặt und Tài liệu stecken im Menü ☰ oben rechts – der
  * Bildschirm soll für den Chủ quán aufgeräumt sein.
  */
-const TABS: { id: TabId; label: string }[] = [
+/** short: Beschriftung auf sehr schmalen Handys (< 380 px), damit die Tab-Zeile nicht abgeschnitten wird. */
+const TABS: { id: TabId; label: string; short?: string }[] = [
   // Bảng chấm công ist eine Ansicht („Chấm công") im Lịch-Tab, kein eigener Tab mehr.
   { id: "dienstplan", label: "Chấm công" },
   { id: "lich", label: "Lịch" },
   { id: "mitarbeiter", label: "Nhân viên" },
+  { id: "urlaub", label: "Nghỉ phép", short: "Phép" },
   { id: "einstellungen", label: "Cài đặt" },
 ];
-const MAIN_TABS: TabId[] = ["dienstplan", "lich", "mitarbeiter"];
+const MAIN_TABS: TabId[] = ["dienstplan", "lich", "mitarbeiter", "urlaub"];
 
 export default function App() {
   const [unlocked, setUnlocked] = useState(() => isAuthenticated());
@@ -140,6 +143,8 @@ function MainApp({ onLogout }: { onLogout: () => void }) {
 
   // Popup „Tạo lịch" (Demo: nur Monat/Jahr, vorausgewählt der aktuelle Kalendermonat).
   const [genDialogOpen, setGenDialogOpen] = useState(false);
+  /** Vom Hinweis „Nghỉ phép đã đổi" geöffnet: den OFFENEN Monat vorwählen, nicht den Kalendermonat. */
+  const [genForOpenMonth, setGenForOpenMonth] = useState(false);
   /** Vorauswahl im Popup: der aktuelle Kalendermonat. */
   const today = new Date();
   const thisMonth = { year: today.getFullYear(), month: today.getMonth() + 1 };
@@ -266,12 +271,34 @@ function MainApp({ onLogout }: { onLogout: () => void }) {
 
       <div className="no-print mx-auto max-w-[1500px] px-3 sm:px-4 pt-4 space-y-4">
         <Dashboard stores={stores} view={view} onChooseStore={chooseStore} onApplyFixes={applyFixes} />
+        {/* Nghỉ phép im offenen Monat geändert: der Plan muss neu erzeugt werden. */}
+        {stores.some((s) => s.schedule.vacationsChanged) && (
+          <div
+            role="status"
+            className="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+          >
+            <span className="flex-1">
+              <b>Nghỉ phép đã đổi</b> ({stores.filter((s) => s.schedule.vacationsChanged).map((s) => s.storeConfig.shortName).join(", ")})
+              {" "}— lịch tháng này chưa xếp lại. Bấm Tạo lịch để xếp lại.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setGenForOpenMonth(true);
+                setGenDialogOpen(true);
+              }}
+              className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700"
+            >
+              Tạo lịch
+            </button>
+          </div>
+        )}
       </div>
 
       <nav className="no-print mx-auto max-w-[1500px] px-3 sm:px-4 mt-4">
         <div className="flex items-center gap-2">
-          {/* Eine Zeile: Chấm công · Lịch · Nhân viên als Segment, rechts Tạo lịch. */}
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+          {/* Chấm công · Lịch · Nhân viên · Nghỉ phép als Segment; auf schmalen Schirmen seitlich scrollbar. */}
+          <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white p-0.5">
             {TABS.filter((t) => MAIN_TABS.includes(t.id)).map((t) => {
               const active = !docsOpen && tab === t.id;
               return (
@@ -279,30 +306,28 @@ function MainApp({ onLogout }: { onLogout: () => void }) {
                   key={t.id}
                   onClick={() => openTab(t.id)}
                   aria-current={active ? "page" : undefined}
-                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium ${
+                  className={`whitespace-nowrap rounded-lg px-2.5 min-[380px]:px-3 py-1.5 text-sm font-medium ${
                     active ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {t.label}
+                  {t.short ? (
+                    <>
+                      <span className="min-[380px]:hidden">{t.short}</span>
+                      <span className="hidden min-[380px]:inline">{t.label}</span>
+                    </>
+                  ) : (
+                    t.label
+                  )}
                 </button>
               );
             })}
           </div>
-          {/* „Tạo lịch" – wichtigste Aktion, rechts in der Tab-Zeile. */}
-          <button
-            type="button"
-            onClick={() => setGenDialogOpen(true)}
-            disabled={stores.every((s) => s.schedule.employees.length === 0)}
-            className="ml-auto whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40"
-          >
-            Tạo lịch
-          </button>
         </div>
       </nav>
 
       {/* Quán đang xem – một hàng nhãn dùng chung cho mọi tab (thay ô chọn quán ở đầu trang). */}
       {!docsOpen && (
-        <div className="no-print mx-auto max-w-[1500px] px-3 sm:px-4 mt-3">
+        <div className="no-print mx-auto max-w-[1500px] px-3 sm:px-4 mt-3 flex items-center gap-2">
           <div role="tablist" aria-label="Quán" className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
             {stores.map((s) => {
               const active = s.storeId === view.storeId;
@@ -322,20 +347,35 @@ function MainApp({ onLogout }: { onLogout: () => void }) {
               );
             })}
           </div>
+          {/* „Tạo lịch" – wichtigste Aktion, rechts neben der Quán-Auswahl (die Tab-Zeile ist mit Nghỉ phép voll). */}
+          <button
+            type="button"
+            onClick={() => setGenDialogOpen(true)}
+            disabled={stores.every((s) => s.schedule.employees.length === 0)}
+            className="ml-auto whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40"
+          >
+            Tạo lịch
+          </button>
         </div>
       )}
 
       {genDialogOpen && (
         <GenerateScheduleDialog
-          initialTarget={thisMonth}
+          initialTarget={
+            genForOpenMonth ? { year: primary.schedule.year, month: primary.schedule.month } : thisMonth
+          }
           currentYear={primary.schedule.year}
           currentMonth={primary.schedule.month}
           hasShifts={stores.some((s) => s.schedule.shifts.length > 0)}
           isLocked={stores.some((s) => s.isLocked)}
           dateOverrides={stores.flatMap((s) => s.schedule.dateOverrides)}
-          onClose={() => setGenDialogOpen(false)}
+          onClose={() => {
+            setGenDialogOpen(false);
+            setGenForOpenMonth(false);
+          }}
           onConfirm={(target) => {
             setGenDialogOpen(false);
+            setGenForOpenMonth(false);
             generateAll(target);
             if (tab !== "lich") openTab("dienstplan");
           }}
@@ -439,6 +479,7 @@ function MainApp({ onLogout }: { onLogout: () => void }) {
             <div className="no-print space-y-6">
               {tab === "einstellungen" && <SettingsTab key={view.storeId} store={view} />}
               {tab === "mitarbeiter" && <EmployeesTab key={view.storeId} store={view} allStores={stores} />}
+              {tab === "urlaub" && <VacationTab key={view.storeId} store={view} allStores={stores} />}
             </div>
             {/* „Chấm công" tự mang no-print riêng (gồm cả phần chấm công/xuất PDF). */}
             {(tab === "dienstplan" || tab === "lich") && (

@@ -106,9 +106,12 @@ export function StundenzettelPage({
             const datum = format(parseIsoDate(d), "dd.MM.yyyy");
 
             if (dienste.length === 0) {
+              const urlaub = (employee.vacations ?? []).find((v) => d >= v.start && d <= v.end);
               const bemerkung = closed
                 ? closed.note || "Betriebsruhe"
-                : holiday
+                : urlaub
+                  ? `Urlaub${urlaub.note ? ` (${urlaub.note})` : ""}`
+                  : holiday
                   ? `Frei (Feiertag: ${holiday})`
                   : "Frei";
               return (

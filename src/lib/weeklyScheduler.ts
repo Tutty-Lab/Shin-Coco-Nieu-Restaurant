@@ -2,7 +2,7 @@ import type { Employee, PreferredWindow, Shift } from "../types";
 import { DAY_WEIGHTS, datesOfMonth, parseIsoDate, weekdayKeyOf, type WeekdayKey } from "./demand";
 import { monthlyTargetMinutesFor, weeklyBudgetMinutes, weeklyTargetMinutes } from "./contract";
 import { calculatePause } from "./time";
-import { isEmployedOn, mayWorkOn } from "./availability";
+import { isEmployedOn, isOnVacation, mayWorkOn } from "./availability";
 import { consecutiveRunLengthWith } from "./consecutive";
 import { effectiveWeekdayKey, resolveDay, type DayBlocks, type DayWindow, type OverrideMap, type WorkHoursConfig } from "./workHours";
 import { publicHolidays } from "./holidays";
@@ -619,7 +619,8 @@ export function generateWeeklySchedule(input: WeeklyInput, existing: Shift[] = [
     if (employee.weeklyHours != null) return [employee.id, weeklyBudgetMinutes(employee, openDates, monthBounds, input.workHours)] as const;
     const empWeekInfo = weekInfo.map((week) => ({
       weekStart: week.weekStart,
-      openDays: (byWeek.get(week.weekStart) ?? []).filter((date) => isEmployedOn(employee, date)).length,
+      // Urlaubstage tragen kein Soll (die Gutschrift ist schon abgezogen).
+      openDays: (byWeek.get(week.weekStart) ?? []).filter((date) => isEmployedOn(employee, date) && !isOnVacation(employee, date)).length,
     }));
     // Anteiliges Monats-Soll, wenn Eintritt oder Austritt in den Monat fallen.
     return [employee.id, weeklyTargetMinutes(monthlyTargetMinutesFor(employee, openDates, input.workHours), empWeekInfo)] as const;

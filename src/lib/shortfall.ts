@@ -5,7 +5,7 @@
 // ============================================================================
 
 import type { Employee, Shift } from "../types";
-import { isEmployedOn, worksOnWeekday } from "./availability";
+import { isEmployedOn, isOnVacation, worksOnWeekday } from "./availability";
 import { weekStartOf } from "./weeks";
 import { minutesToShortHours } from "./time";
 
@@ -47,8 +47,10 @@ export function explainShortfall(
 
   const employed = openDates.filter((date) => isEmployedOn(employee, date));
   const dayOff = employed.filter((date) => !worksOnWeekday(employee, date));
-  const blocked = employed.filter((date) => worksOnWeekday(employee, date) && busy.has(date));
-  const free = employed.filter((date) => worksOnWeekday(employee, date) && !busy.has(date));
+  const vacation = employed.filter((date) => worksOnWeekday(employee, date) && isOnVacation(employee, date));
+  const canWork = (date: string) => worksOnWeekday(employee, date) && !isOnVacation(employee, date);
+  const blocked = employed.filter((date) => canWork(date) && busy.has(date));
+  const free = employed.filter((date) => canWork(date) && !busy.has(date));
 
   // Höchstens so viele Tage je Woche (Số ngày làm / tuần, 6-Tage-Regel), je 8 h.
   const perWeek = new Map<string, number>();
@@ -68,6 +70,7 @@ export function explainShortfall(
     );
   }
   if (dayOff.length > 0) reasons.push(`${dayOff.length} ngày là ngày nghỉ cố định.`);
+  if (vacation.length > 0) reasons.push(`${vacation.length} ngày nghỉ phép (Urlaub) — giờ những ngày này đã được trừ khỏi định mức.`);
   reasons.push(
     `Còn ${free.length} ngày trống${free.length > 0 && free.length <= 10 ? ` (${free.map(ddmm).join(", ")})` : ""}` +
       (usableDays < free.length ? `, nhưng tối đa ${weekLimit} ngày/tuần nên dùng được ${usableDays} ngày` : "") +
