@@ -4,6 +4,7 @@ import type { Employee, EmploymentType, Station } from "../types";
 import { splitTargetHours } from "../lib/splitTargetHours";
 import { WEEKDAY_SHORT_VI, type WeekdayKey } from "../lib/demand";
 import { monthlyTargetMinutesFor } from "../lib/contract";
+import { employmentPeriodError } from "../lib/employeePeriod";
 import { employmentShortVi } from "../lib/employment";
 import { minutesToShortHours, minutesToTime, timeToMinutes } from "../lib/time";
 import type { OverrideMap, WorkHoursConfig } from "../lib/workHours";
@@ -585,6 +586,7 @@ function EmployeeSheet({
   const [loeschFrage, setLoeschFrage] = useState(false);
   const [showPeriod, setShowPeriod] = useState(() => !!(employee?.startDate || employee?.endDate));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const periodError = employmentPeriodError(d.startDate, d.endDate);
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((prev) => ({ ...prev, [k]: v }));
   const toggle = (list: readonly WeekdayKey[], day: WeekdayKey) =>
@@ -898,14 +900,14 @@ function EmployeeSheet({
                         + Ngày vào làm / nghỉ việc <span className="text-slate-400">(nếu không làm cả tháng)</span>
                       </button>
                     ) : (
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
                         {(
                           [
                             ["startDate", "Ngày vào làm", undefined, d.endDate || undefined],
                             ["endDate", "Ngày nghỉ việc", d.startDate || undefined, undefined],
                           ] as const
                         ).map(([key, label, min, max]) => (
-                          <label key={key} className="block min-w-0">
+                          <div key={key} className="block min-w-0">
                             <FieldLabel
                               hint={
                                 d[key] ? (
@@ -915,25 +917,29 @@ function EmployeeSheet({
                                 ) : undefined
                               }
                             >
-                              {label}
+                              <label htmlFor={`employee-${key}`}>{label}</label>
                             </FieldLabel>
                             <input
                               type="date"
-                              className={`${inputClass} w-full min-w-0`}
+                              id={`employee-${key}`}
+                              aria-invalid={!!periodError}
+                              aria-describedby={periodError ? "employee-period-error" : undefined}
+                              className={`${inputClass} employee-date-input block w-full min-w-0 max-w-full`}
                               value={d[key]}
                               min={min}
                               max={max}
                               onChange={(e) => set(key, e.target.value)}
                             />
-                          </label>
+                          </div>
                         ))}
                       </div>
                     )}
                     {showPeriod && (
                       <p className="text-xs text-slate-400">
-                        Bỏ trống = làm từ đầu tháng / vẫn đang làm. Ngày ngoài khoảng này không xếp ca và không tính định mức.
+                        Bỏ trống = làm từ đầu tháng / vẫn đang làm. Khi lưu, ca ngoài khoảng này trong tháng đang mở sẽ được bỏ; định mức giờ được tính lại theo số ngày mở cửa. Bấm Tạo lịch để phân bổ lại giờ.
                       </p>
                     )}
+                    {periodError && <p id="employee-period-error" role="alert" className="text-sm text-rose-600">{periodError}</p>}
                   </SheetSection>
                 </fieldset>
               </div>
@@ -977,8 +983,8 @@ function EmployeeSheet({
                 Huỷ
               </button>
               <button
-                onClick={() => onSave(draftToEmployee(d), d.partners)}
-                disabled={d.name.trim().length === 0}
+                onClick={() => { if (!periodError) onSave(draftToEmployee(d), d.partners); }}
+                disabled={d.name.trim().length === 0 || !!periodError}
                 className="rounded-lg bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-40"
               >
                 Lưu

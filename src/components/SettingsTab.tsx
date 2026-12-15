@@ -348,7 +348,7 @@ export function SettingsTab({ store }: { store: UseScheduleReturn }) {
         <p className="text-xs text-slate-500 mb-3">
           Cài đặt riêng cho một ngày cụ thể: <span className="font-medium">đóng cửa cả ngày</span> hoặc
           <span className="font-medium"> giờ làm riêng</span> (VD nghỉ nửa ngày). Sẽ ghi đè giờ theo thứ
-          và ngày lễ khi tạo lịch.
+          và ngày lễ khi tạo lịch. Khi lưu đóng cửa, các ca đã xếp trong ngày đó của tháng đang mở sẽ được bỏ ngay. Tạo lại lịch để phân bổ giờ sang ngày khác.
         </p>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 rounded bg-slate-50 border border-slate-200 p-3">

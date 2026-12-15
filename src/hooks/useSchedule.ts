@@ -26,7 +26,9 @@ import { publicHolidays } from "../lib/holidays";
 import { initialScheduleFor, storeById, withSharedPersonDefaults, type StoreConfig } from "../lib/stores";
 import { applyMigrations } from "../lib/migrations";
 import { archiveFromLegacySavedPlans, listSavedMonths, mergeArchives, switchMonth } from "../lib/monthArchive";
-import { isEmployedOn } from "../lib/availability";
+import { isEmployedOn, isOnVacation } from "../lib/availability";
+import { updateEmployeeInSchedule } from "../lib/employeePeriod";
+import { isClosedInSchedule, removeClosedDayShifts, saveDateOverride } from "../lib/scheduleClosures";
 import { contractOpenDays } from "../lib/contract";
 import { weekStartOf } from "../lib/weeks";
 
@@ -273,7 +275,10 @@ export function useSchedule(storeId: string) {
     const nextYear = patch.year ?? s.year;
     const nextMonth = patch.month ?? s.month;
     if (nextYear === s.year && nextMonth === s.month) {
-      setSchedule((cur) => ({ ...cur, ...patch }));
+      setSchedule((cur) => {
+        if (cur.lockedAt && (patch.workHours || patch.dateOverrides)) return cur;
+        return removeClosedDayShifts({ ...cur, ...patch });
+      });
       return;
     }
     // Monatswechsel: aktuellen Plan ablegen, gespeicherten Plan des Zielmonats
@@ -361,13 +366,7 @@ export function useSchedule(storeId: string) {
   }, []);
 
   const updateEmployee = useCallback((id: string, patch: Partial<Employee>) => {
-    setSchedule((s) => {
-      if (s.lockedAt) return s; // Monat ausgegeben und gesperrt
-      return {
-        ...s,
-        employees: s.employees.map((e) => (e.id === id ? { ...e, ...patch } : e)),
-      };
-    });
+    setSchedule((s) => updateEmployeeInSchedule(s, id, patch));
   }, []);
 
   /**
@@ -471,7 +470,10 @@ export function useSchedule(storeId: string) {
   const resetToOriginal = useCallback(() => {
     setSchedule((s) => {
       if (s.lockedAt) return s; // Monat ausgegeben und gesperrt
-      return { ...s, shifts: originalShifts.map((sh) => ({ ...sh })) };
+      return { ...s, shifts: originalShifts.filter((sh) => {
+        const employee = s.employees.find((emp) => emp.id === sh.employeeId);
+        return employee != null && isEmployedOn(employee, sh.date) && !isOnVacation(employee, sh.date) && !isClosedInSchedule(s, sh.date);
+      }).map((sh) => ({ ...sh })) };
     });
   }, [originalShifts]);
 
@@ -489,16 +491,7 @@ export function useSchedule(storeId: string) {
 
   // ----- Ausnahmen je Datum -----
   const upsertOverride = useCallback((override: DateOverride) => {
-    setSchedule((s) => {
-      const rest = s.dateOverrides.filter((o) => o.date !== override.date);
-      const next = [...rest, override].sort((a, b) => a.date.localeCompare(b.date));
-      // „Đóng cửa cả ngày": schon geplante Dienste an diesem Tag fallen weg –
-      // sonst stünden Leute an einem geschlossenen Tag im Plan, bis jemand neu
-      // „Tạo lịch" drückt. Ein gesperrter (ausgegebener) Monat bleibt, wie er ist.
-      if (!override.closed || s.lockedAt) return { ...s, dateOverrides: next };
-      return { ...s, dateOverrides: next, shifts: s.shifts.filter((sh) => sh.date !== override.date) };
-    });
-    // Auch aus dem Ausgangsstand, sonst holt „Khôi phục" die Dienste zurück.
+    setSchedule((s) => saveDateOverride(s, override));
     if (override.closed) {
       setOriginalShifts((prev) =>
         latest.current.schedule.lockedAt ? prev : prev.filter((sh) => sh.date !== override.date),
@@ -507,7 +500,7 @@ export function useSchedule(storeId: string) {
   }, []);
 
   const removeOverride = useCallback((date: string) => {
-    setSchedule((s) => ({
+    setSchedule((s) => s.lockedAt ? s : removeClosedDayShifts({
       ...s,
       dateOverrides: s.dateOverrides.filter((o) => o.date !== date),
     }));
@@ -540,6 +533,8 @@ export function useSchedule(storeId: string) {
     (employeeId: string, date: string, start: number, end: number, pause: number, pauseStart?: number) => {
       setSchedule((s) => {
         if (s.lockedAt) return s; // Monat ausgegeben und gesperrt
+        const employee = s.employees.find((emp) => emp.id === employeeId);
+        if (!employee || !isEmployedOn(employee, date) || isOnVacation(employee, date) || isClosedInSchedule(s, date)) return s;
         const exists = s.shifts.some((sh) => sh.employeeId === employeeId && sh.date === date);
         if (exists) return s;
         return { ...s, shifts: [...s.shifts, createManualShift(employeeId, date, start, end, pause, pauseStart)] };
@@ -572,6 +567,8 @@ export function useSchedule(storeId: string) {
       if (s.lockedAt) return s; // Monat ausgegeben und gesperrt
       const shift = s.shifts.find((sh) => sh.id === shiftId);
       if (!shift) return s;
+      const employee = s.employees.find((emp) => emp.id === targetEmployeeId);
+      if (!employee || !isEmployedOn(employee, shift.date) || isOnVacation(employee, shift.date) || isClosedInSchedule(s, shift.date)) return s;
       const conflict = s.shifts.some(
         (sh) => sh.employeeId === targetEmployeeId && sh.date === shift.date,
       );
