@@ -22,3 +22,10 @@ export function saveDateOverride(schedule: Schedule, override: DateOverride): Sc
     underQuotaAccepted: undefined,
   });
 }
+
+/** Repair stale persisted plans; changed printed plans must be issued again. */
+export function reconcileClosedDayShifts(schedule: Schedule): Schedule {
+  const repaired = removeClosedDayShifts({ ...schedule, lockedAt: undefined });
+  if (repaired.shifts === schedule.shifts) return schedule;
+  return { ...repaired, printedWeeks: [], underQuotaAccepted: undefined };
+}

@@ -28,7 +28,7 @@ import { applyMigrations } from "../lib/migrations";
 import { archiveFromLegacySavedPlans, listSavedMonths, mergeArchives, switchMonth } from "../lib/monthArchive";
 import { isEmployedOn, isOnVacation } from "../lib/availability";
 import { updateEmployeeInSchedule } from "../lib/employeePeriod";
-import { isClosedInSchedule, removeClosedDayShifts, saveDateOverride } from "../lib/scheduleClosures";
+import { isClosedInSchedule, removeClosedDayShifts, saveDateOverride, reconcileClosedDayShifts } from "../lib/scheduleClosures";
 import { contractOpenDays } from "../lib/contract";
 import { weekStartOf } from "../lib/weeks";
 
@@ -67,7 +67,7 @@ function normalizeSchedule(raw: Schedule | undefined, store: StoreConfig): Sched
   if (!raw) return base;
   // Danach die einmaligen Datenänderungen (neue Mitarbeiter usw.) – sie gelten
   // für den lokalen UND den aus Supabase geladenen Stand.
-  return applyMigrations(store.id, {
+  return reconcileClosedDayShifts(applyMigrations(store.id, {
     // Firmenname & Adresse kommen aus der Filiale (không cho sửa).
     companyName: store.name,
     address: store.address,
@@ -87,7 +87,7 @@ function normalizeSchedule(raw: Schedule | undefined, store: StoreConfig): Sched
     }).archive,
     printedWeeks: Array.isArray(raw.printedWeeks) ? raw.printedWeeks : [],
     migrations: Array.isArray(raw.migrations) ? raw.migrations : [],
-  });
+  }));
 }
 
 /** Lokaler Stand einer Filiale; beim allerersten Öffnen die Startbelegschaft. */
@@ -285,7 +285,7 @@ export function useSchedule(storeId: string) {
     // laden (mit seiner Sperre und „Bỏ qua cảnh báo").
     const next = switchMonth(s, original, nextYear, nextMonth);
     // Der Hinweis „Nghỉ phép đã đổi" gilt nur für den Plan des bisherigen Monats.
-    const schedulePatched = { ...next.schedule, vacationsChanged: undefined, ...patch };
+    const schedulePatched = reconcileClosedDayShifts({ ...next.schedule, vacationsChanged: undefined, ...patch });
     latest.current = { ...latest.current, schedule: schedulePatched, originalShifts: next.originalShifts };
     setSchedule(schedulePatched);
     setOriginalShifts(next.originalShifts);
@@ -345,7 +345,7 @@ export function useSchedule(storeId: string) {
   /** Sperre wieder aufheben (die Oberfläche fragt vorher nach). */
   const unlockMonth = useCallback(() => {
     const current = latest.current;
-    const next: Schedule = { ...current.schedule, lockedAt: undefined };
+    const next: Schedule = removeClosedDayShifts({ ...current.schedule, lockedAt: undefined });
     setSchedule(next);
     void pushNow({ ...current, schedule: next });
   }, [pushNow]);

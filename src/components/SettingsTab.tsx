@@ -211,6 +211,14 @@ export function SettingsTab({ store }: { store: UseScheduleReturn }) {
 
   return (
     <div className="space-y-4 max-w-3xl">
+      {store.isLocked && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm">
+          Tháng này đã khoá sau khi xuất. Phải mở khoá trước khi đổi ngày đóng cửa.
+          <button type="button" className="ml-2 underline font-semibold" onClick={() => {
+            if (window.confirm("Mở khoá để sửa lịch? Cần xuất lại bản lịch sau khi sửa.")) store.unlockMonth();
+          }}>Mở khoá tháng</button>
+        </div>
+      )}
       <section className="rounded-lg bg-white border border-slate-200 p-4 sm:p-5 shadow-sm">
         <h2 className="text-base font-semibold text-slate-900 mb-4">Cài đặt chung</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

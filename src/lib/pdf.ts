@@ -18,6 +18,7 @@
 // ============================================================================
 
 import { vacationSummaryFor } from "./vacation";
+import { isClosedInSchedule } from "./scheduleClosures";
 import { jsPDF } from "jspdf";
 import type { Employee, Schedule, Shift } from "../types";
 import {
@@ -204,6 +205,7 @@ function stundenzettelRowsFor(
 ): { rows: DayRow[]; totalMinutes: number } {
   const byDate = new Map<string, Shift[]>();
   for (const s of schedule.shifts) {
+    if (isClosedInSchedule(schedule, s.date)) continue;
     if (s.employeeId !== employee.id) continue;
     const list = byDate.get(s.date);
     if (list) list.push(s);
@@ -711,6 +713,7 @@ function drawGrid(
  *    dazu, wo das Blatt Platz für eine dritte Zeile hat (withHours).
  */
 function shiftLines(shifts: Shift[], closed: boolean, withHours = false): string[] {
+  if (closed) return ["-"];
   if (shifts.length === 0) return [closed ? "-" : "frei"];
   const sorted = [...shifts].sort((a, b) => a.startMinutes - b.startMinutes);
   const stunden = (minutes: number) => minutesToDecimalHours(minutes, 2).replace(",00", "");
@@ -780,6 +783,7 @@ function drawDienstplan(
   // Eine LISTE je Person und Tag – an geteilten Tagen sind es zwei Dienste.
   const byKey = new Map<string, Shift[]>();
   for (const s of schedule.shifts) {
+    if (isClosedInSchedule(schedule, s.date)) continue;
     const key = `${s.employeeId}#${s.date}`;
     byKey.set(key, [...(byKey.get(key) ?? []), s]);
   }
