@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { overrideDateAfterMonthChange, overrideDateInMonth } from "../lib/overrideDate";
 import type { UseScheduleReturn } from "../hooks/useSchedule";
 import { minutesToTime, timeToMinutes } from "../lib/time";
 import { MONTH_NAMES_VI } from "../lib/dateFormat";
@@ -155,9 +156,13 @@ export function SettingsTab({ store }: { store: UseScheduleReturn }) {
   const [ovNote, setOvNote] = useState("");
 
   const effectiveOvDate = ovDate || monthDates[0];
+  const validOvDate = overrideDateInMonth(effectiveOvDate, monthDates);
+  useEffect(() => {
+    setOvDate((previous) => overrideDateAfterMonthChange(previous, monthDates));
+  }, [monthDates]);
 
   function addOverride() {
-    if (!effectiveOvDate) return;
+    if (!validOvDate || store.isLocked) return;
     if (ovMode === "closed") {
       upsertOverride({ date: effectiveOvDate, closed: true, note: ovNote.trim() || undefined });
     } else {
@@ -364,11 +369,12 @@ export function SettingsTab({ store }: { store: UseScheduleReturn }) {
             <span className="text-xs text-slate-600 mb-1">Ngày</span>
             <input
               type="date"
-              className={`${timeClass} w-full`}
+              className={`${timeClass} employee-date-input w-full min-w-0 max-w-full`}
               min={monthDates[0]}
               max={monthDates[monthDates.length - 1]}
               value={effectiveOvDate}
               onChange={(e) => setOvDate(e.target.value)}
+              aria-invalid={!validOvDate}
             />
           </label>
           <label className="flex flex-col sm:w-44">
@@ -413,11 +419,14 @@ export function SettingsTab({ store }: { store: UseScheduleReturn }) {
           </label>
           <button
             onClick={addOverride}
+            disabled={!validOvDate || store.isLocked}
             className="rounded bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700 active:bg-slate-800"
           >
             Lưu ngày này
           </button>
         </div>
+
+        {!validOvDate && <p role="alert" className="mt-2 text-sm text-rose-600">Chọn ngày trong tháng {schedule.month}/{schedule.year} đang mở trước khi lưu.</p>}
 
         {schedule.dateOverrides.length > 0 ? (
           <ul className="mt-3 divide-y divide-slate-100">
